@@ -53,6 +53,18 @@ const MIN_CHAT_WIDTH = 280;
 const MAX_CHAT_FRACTION = 0.6;
 const DEFAULT_CHAT_WIDTH = 384;
 
+function getWebSocketBase(): string {
+  const configured = import.meta.env.VITE_WS_BASE_URL;
+  if (configured && configured.trim().length > 0) {
+    return configured.replace(/\/$/, "");
+  }
+  if (import.meta.env.PROD) {
+    return "wss://api.onrender.com";
+  }
+  const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${wsProtocol}//${window.location.host}`;
+}
+
 export function PapersPage() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const [papers, setPapers] = useState<Paper[]>([]);
@@ -102,7 +114,7 @@ export function PapersPage() {
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  const loadPapers = async () => {
+  const loadPapers = useCallback(async () => {
     if (!workspaceId) return;
     try {
       const res = await api.get(`/papers/?workspace_id=${workspaceId}`);
@@ -112,17 +124,16 @@ export function PapersPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [workspaceId]);
 
   useEffect(() => {
     loadPapers();
-  }, [workspaceId]);
+  }, [loadPapers]);
 
   // WebSocket for real-time paper processing status with reconnection
   const connectWs = useCallback(() => {
     if (!workspaceId) return;
-    const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${wsProtocol}//${window.location.host}/ws/papers/status/${workspaceId}`);
+    const ws = new WebSocket(`${getWebSocketBase()}/ws/papers/status/${workspaceId}`);
     wsRef.current = ws;
 
     ws.onopen = () => {

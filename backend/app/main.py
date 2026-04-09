@@ -48,8 +48,11 @@ async def lifespan(app: FastAPI):
 
     # Initialize Pinecone (fallback/mirror)
     try:
-        init_pinecone()
-        print("✅ Pinecone initialized (fallback)")
+        pinecone_index = init_pinecone()
+        if pinecone_index is not None:
+            print("✅ Pinecone initialized (fallback/mirror)")
+        else:
+            print("ℹ️  Pinecone fallback disabled (no API key configured)")
     except Exception as e:
         print(f"⚠️  Pinecone init skipped (FAISS is primary): {e}")
 
@@ -85,15 +88,12 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+cors_origins = [origin.strip() for origin in settings.FRONTEND_ORIGINS.split(",") if origin.strip()]
+
 # CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://localhost:5173",
-        "http://127.0.0.1:3000",
-        "http://127.0.0.1:5173",
-    ],
+    allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

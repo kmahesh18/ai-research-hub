@@ -15,7 +15,7 @@ def init_pinecone():
     global _pc, _index
 
     if not settings.PINECONE_API_KEY:
-        print("WARNING: PINECONE_API_KEY not set. Vector search disabled.")
+        print("INFO: PINECONE_API_KEY not set. Pinecone fallback/mirror disabled.")
         return
 
     _pc = Pinecone(api_key=settings.PINECONE_API_KEY)

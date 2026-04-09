@@ -1,4 +1,4 @@
-"""Unified vector store: Pinecone primary, FAISS fallback."""
+"""Unified vector store: FAISS primary, Pinecone fallback/mirror."""
 
 from typing import List, Dict, Optional
 from app.utils import pinecone_client, faiss_client
@@ -13,23 +13,35 @@ def _pinecone_available() -> bool:
         return False
 
 
+def _faiss_available() -> bool:
+    """Check if FAISS is available."""
+    try:
+        return faiss_client.is_available()
+    except Exception:
+        return False
+
+
 def upsert_chunks(chunks: List[Dict], namespace: str = "") -> int:
-    """Upsert to Pinecone, fall back to FAISS."""
-    if _pinecone_available():
+    """Upsert to FAISS first, then mirror/fallback to Pinecone."""
+    if _faiss_available():
         try:
-            count = pinecone_client.upsert_chunks(chunks, namespace)
-            # Also mirror to FAISS for resilience
-            if faiss_client.is_available():
+            count = faiss_client.upsert_chunks(chunks, namespace)
+            # Mirror to Pinecone when available.
+            if _pinecone_available():
                 try:
-                    faiss_client.upsert_chunks(chunks, namespace)
+                    pinecone_client.upsert_chunks(chunks, namespace)
                 except Exception:
                     pass
             return count
         except Exception as e:
-            print(f"Pinecone upsert failed, trying FAISS: {e}")
+            print(f"FAISS upsert failed, trying Pinecone: {e}")
 
-    if faiss_client.is_available():
-        return faiss_client.upsert_chunks(chunks, namespace)
+    if _pinecone_available():
+        try:
+            count = pinecone_client.upsert_chunks(chunks, namespace)
+            return count
+        except Exception as e:
+            print(f"Pinecone upsert failed: {e}")
 
     print("WARNING: No vector store available!")
     return 0
@@ -42,19 +54,22 @@ def query_similar(
     filter_dict: Optional[Dict] = None,
     include_metadata: bool = True,
 ) -> List[Dict]:
-    """Query Pinecone, fall back to FAISS."""
+    """Query FAISS first, fall back to Pinecone."""
+    if _faiss_available():
+        try:
+            return faiss_client.query_similar(
+                vector, top_k, namespace, filter_dict, include_metadata
+            )
+        except Exception as e:
+            print(f"FAISS query failed, trying Pinecone: {e}")
+
     if _pinecone_available():
         try:
             return pinecone_client.query_similar(
                 vector, top_k, namespace, filter_dict, include_metadata
             )
         except Exception as e:
-            print(f"Pinecone query failed, trying FAISS: {e}")
-
-    if faiss_client.is_available():
-        return faiss_client.query_similar(
-            vector, top_k, namespace, filter_dict, include_metadata
-        )
+            print(f"Pinecone query failed: {e}")
 
     return []
 

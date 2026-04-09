@@ -1,5 +1,7 @@
 # ResearchHub AI — Master Specification (Combined)
 
+Deployment instructions for Render and Vercel are documented in DEPLOYMENT.md.
+
 **Source materials:**
 - Original project specification (uploaded file).
 - Retrieval-Augmented Generation (RAG) specification (added & expanded).

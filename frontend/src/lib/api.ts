@@ -1,7 +1,15 @@
 import axios from "axios";
 
+const defaultApiBaseUrl = import.meta.env.PROD
+  ? "https://api.onrender.com/api"
+  : "/api";
+const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL || defaultApiBaseUrl;
+const normalizedBaseUrl = configuredBaseUrl.endsWith("/")
+  ? configuredBaseUrl.slice(0, -1)
+  : configuredBaseUrl;
+
 const api = axios.create({
-  baseURL: "/api",
+  baseURL: normalizedBaseUrl,
   headers: {
     "Content-Type": "application/json",
   },

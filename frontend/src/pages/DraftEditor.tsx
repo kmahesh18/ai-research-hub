@@ -60,6 +60,84 @@ interface CursorOverlay {
     format: string;
 }
 
+interface SpeechRecognitionAlternativeLike {
+    transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+    isFinal: boolean;
+    [index: number]: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+    resultIndex: number;
+    results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionErrorEventLike {
+    error: string;
+}
+
+interface SpeechRecognitionLike {
+    continuous: boolean;
+    interimResults: boolean;
+    lang: string;
+    onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+    onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+    onend: (() => void) | null;
+    start: () => void;
+    stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+type SpeechRecognitionWindow = Window & {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+};
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | undefined {
+    const speechWindow = window as SpeechRecognitionWindow;
+    return speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+}
+
+function getApiPath(path: string): string {
+    const base = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? "https://api.onrender.com/api" : "/api");
+    const normalizedBase = base.endsWith("/") ? base.slice(0, -1) : base;
+    const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+    return `${normalizedBase}${normalizedPath}`;
+}
+
+function getWebSocketBase(): string {
+    const configured = import.meta.env.VITE_WS_BASE_URL;
+    if (configured && configured.trim().length > 0) {
+        return configured.replace(/\/$/, "");
+    }
+    if (import.meta.env.PROD) {
+        return "wss://api.onrender.com";
+    }
+    const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${wsProtocol}//${window.location.host}`;
+}
+
+function buildWebSocketUrl(path: string): string {
+    const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+    return `${getWebSocketBase()}${normalizedPath}`;
+}
+
+function getApiErrorDetail(error: unknown): string | undefined {
+    if (
+        typeof error === "object" &&
+        error !== null &&
+        "response" in error
+    ) {
+        const response = (error as { response?: { data?: { detail?: string } } }).response;
+        if (typeof response?.data?.detail === "string") {
+            return response.data.detail;
+        }
+    }
+    return undefined;
+}
+
 export function DraftEditor() {
     const { workspaceId, draftId } = useParams<{
         workspaceId: string;
@@ -105,7 +183,7 @@ export function DraftEditor() {
 
     // Voice to text
     const [isListening, setIsListening] = useState(false);
-    const recognitionRef = useRef<any>(null);
+    const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
     // Load draft initially
     useEffect(() => {
@@ -131,8 +209,7 @@ export function DraftEditor() {
         if (!draftId) return;
 
         const token = localStorage.getItem("token") || "";
-        const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-        const wsUrl = `${wsProtocol}//${window.location.host}/ws/drafts/${draftId}?token=${token}`;
+        const wsUrl = `${buildWebSocketUrl(`/ws/drafts/${draftId}`)}?token=${encodeURIComponent(token)}`;
         const ws = new WebSocket(wsUrl);
         wsRef.current = ws;
 
@@ -283,7 +360,7 @@ export function DraftEditor() {
 
         try {
             const token = localStorage.getItem("token") || "";
-            const res = await fetch("/api/drafts/ai/inline-suggest", {
+            const res = await fetch(getApiPath("/drafts/ai/inline-suggest"), {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -331,7 +408,7 @@ export function DraftEditor() {
             editorRef.current?.setSelectionRange(newPos, newPos);
             editorRef.current?.focus();
         }, 10);
-    }, [ghostText, ghostCursorPos, content, sendOperation]);
+    }, [ghostText, ghostCursorPos, content, sendOperation, setContent]);
 
     const dismissGhostText = useCallback(() => {
         if (abortRef.current) abortRef.current.abort();
@@ -397,7 +474,7 @@ export function DraftEditor() {
             return;
         }
 
-        const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+        const SpeechRecognition = getSpeechRecognitionCtor();
         if (!SpeechRecognition) {
             toast.error("Browser does not support Speech Recognition. Try Chrome/Edge.", { id: "no-speech" });
             setIsListening(false);
@@ -409,7 +486,7 @@ export function DraftEditor() {
         recognition.interimResults = true;
         recognition.lang = "en-US";
 
-        recognition.onresult = (event: any) => {
+        recognition.onresult = (event: SpeechRecognitionEventLike) => {
             let interimTranscript = "";
             let finalTranscript = "";
 
@@ -449,7 +526,7 @@ export function DraftEditor() {
             }
         };
 
-        recognition.onerror = (event: any) => {
+        recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
             if (event.error !== 'no-speech') {
                 setIsListening(false);
                 toast.error("Speech recognition error: " + event.error);
@@ -458,12 +535,20 @@ export function DraftEditor() {
 
         recognition.onend = () => {
             if (isListening) {
-                try { recognition.start(); } catch {}
+                try {
+                    recognition.start();
+                } catch (error) {
+                    console.debug("Speech recognition restart skipped", error);
+                }
             }
         };
 
         recognitionRef.current = recognition;
-        try { recognition.start(); } catch {}
+        try {
+            recognition.start();
+        } catch (error) {
+            console.debug("Speech recognition start skipped", error);
+        }
 
         return () => {
             recognition.onend = null;
@@ -525,9 +610,11 @@ export function DraftEditor() {
                 setCompileErrors(res.data.errors || ["Unknown compilation error"]);
                 toast.error("Compilation failed");
             }
-        } catch (err: any) {
+        } catch (error: unknown) {
             toast.error("Compilation request failed");
-            setCompileErrors([err?.response?.data?.detail || err.message || "Network error"]);
+            setCompileErrors([
+                getApiErrorDetail(error) || (error instanceof Error ? error.message : "Network error"),
+            ]);
         } finally {
             setCompiling(false);
         }

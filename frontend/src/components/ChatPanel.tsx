@@ -34,6 +34,53 @@ interface ChatPanelProps {
   onClose: () => void;
 }
 
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  [index: number]: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionErrorEventLike {
+  error: string;
+}
+
+interface SpeechRecognitionLike {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+type SpeechRecognitionWindow = Window & {
+  SpeechRecognition?: SpeechRecognitionCtor;
+  webkitSpeechRecognition?: SpeechRecognitionCtor;
+};
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | undefined {
+  const speechWindow = window as SpeechRecognitionWindow;
+  return speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+}
+
+function getApiPath(path: string): string {
+  const base = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? "https://api.onrender.com/api" : "/api");
+  const normalizedBase = base.endsWith("/") ? base.slice(0, -1) : base;
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  return `${normalizedBase}${normalizedPath}`;
+}
+
 export function ChatPanel({ workspaceId, papers, onClose }: ChatPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -46,7 +93,7 @@ export function ChatPanel({ workspaceId, papers, onClose }: ChatPanelProps) {
 
   // Voice to text
   const [isListening, setIsListening] = useState(false);
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   // Voice to text engine
   useEffect(() => {
@@ -55,7 +102,7 @@ export function ChatPanel({ workspaceId, papers, onClose }: ChatPanelProps) {
       return;
     }
 
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const SpeechRecognition = getSpeechRecognitionCtor();
     if (!SpeechRecognition) {
       toast.error("Browser does not support Speech Recognition.");
       setIsListening(false);
@@ -70,7 +117,7 @@ export function ChatPanel({ workspaceId, papers, onClose }: ChatPanelProps) {
     // Capture base text
     const baseInput = inputRef.current?.value || "";
 
-    recognition.onresult = (event: any) => {
+    recognition.onresult = (event: SpeechRecognitionEventLike) => {
       let interimTranscript = "";
       let finalTranscript = "";
 
@@ -86,7 +133,7 @@ export function ChatPanel({ workspaceId, papers, onClose }: ChatPanelProps) {
       setInput(newText);
     };
 
-    recognition.onerror = (event: any) => {
+    recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
       if (event.error !== 'no-speech') {
         setIsListening(false);
       }
@@ -94,12 +141,20 @@ export function ChatPanel({ workspaceId, papers, onClose }: ChatPanelProps) {
 
     recognition.onend = () => {
       if (isListening) {
-        try { recognition.start(); } catch {}
+        try {
+          recognition.start();
+        } catch (error) {
+          console.debug("Speech recognition restart skipped", error);
+        }
       }
     };
 
     recognitionRef.current = recognition;
-    try { recognition.start(); } catch {}
+    try {
+      recognition.start();
+    } catch (error) {
+      console.debug("Speech recognition start skipped", error);
+    }
 
     return () => {
       recognition.onend = null;
@@ -196,7 +251,7 @@ export function ChatPanel({ workspaceId, papers, onClose }: ChatPanelProps) {
         body.paper_ids = selectedPaperIds;
       }
 
-      const response = await fetch("/api/chat/stream", {
+      const response = await fetch(getApiPath("/chat/stream"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

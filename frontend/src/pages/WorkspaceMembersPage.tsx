@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useParams } from "react-router-dom";
 import api from "@/lib/api";
 import { getUserColor } from "@/lib/colors";
@@ -37,6 +37,20 @@ interface Member {
     joined_at: string;
 }
 
+function getApiErrorMessage(error: unknown, fallback: string): string {
+    if (
+        typeof error === "object" &&
+        error !== null &&
+        "response" in error
+    ) {
+        const response = (error as { response?: { data?: { detail?: string } } }).response;
+        if (typeof response?.data?.detail === "string") {
+            return response.data.detail;
+        }
+    }
+    return fallback;
+}
+
 export function WorkspaceMembersPage() {
     const { workspaceId } = useParams();
     const { user } = useAuth();
@@ -49,11 +63,8 @@ export function WorkspaceMembersPage() {
     const [linkCopied, setLinkCopied] = useState(false);
     const [generatingLink, setGeneratingLink] = useState(false);
 
-    useEffect(() => {
-        if (workspaceId) loadMembers();
-    }, [workspaceId]);
-
-    const loadMembers = async () => {
+    const loadMembers = useCallback(async () => {
+        if (!workspaceId) return;
         try {
             const res = await api.get(`/workspaces/${workspaceId}/members`);
             setMembers(res.data.members || []);
@@ -62,7 +73,11 @@ export function WorkspaceMembersPage() {
         } finally {
             setLoading(false);
         }
-    };
+    }, [workspaceId]);
+
+    useEffect(() => {
+        loadMembers();
+    }, [loadMembers]);
 
     const inviteMember = async () => {
         if (!inviteEmail.trim()) return;
@@ -75,8 +90,8 @@ export function WorkspaceMembersPage() {
             toast.success(`Invited ${inviteEmail}`);
             setInviteEmail("");
             loadMembers();
-        } catch (err: any) {
-            toast.error(err.response?.data?.detail || "Failed to invite member");
+        } catch (error: unknown) {
+            toast.error(getApiErrorMessage(error, "Failed to invite member"));
         } finally {
             setInviting(false);
         }
@@ -114,8 +129,8 @@ export function WorkspaceMembersPage() {
             await api.delete(`/workspaces/${workspaceId}/members/${userId}`);
             toast.success(`Removed ${email}`);
             setMembers((prev) => prev.filter((m) => m.user_id !== userId));
-        } catch (err: any) {
-            toast.error(err.response?.data?.detail || "Failed to remove member");
+        } catch (error: unknown) {
+            toast.error(getApiErrorMessage(error, "Failed to remove member"));
         }
     };
 

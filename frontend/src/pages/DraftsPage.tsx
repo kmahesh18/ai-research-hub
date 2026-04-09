@@ -95,8 +95,9 @@ export function DraftsPage() {
       if (res.data.error) throw new Error(res.data.error);
       toast.success("Merged successfully into a new draft!");
       navigate(`/workspace/${workspaceId}/drafts/${res.data.draft_id}`);
-    } catch (e: any) {
-      toast.error(e.message || "Failed to merge drafts");
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : "Failed to merge drafts";
+      toast.error(message);
     } finally {
       setMerging(false);
     }

@@ -222,14 +222,18 @@ def mmr_rerank(
     Maximal Marginal Relevance reranking for diversity.
     lambda_param: balance between relevance (1.0) and diversity (0.0).
     """
-    if not results or len(results) <= top_k:
-        return results
+    if not results:
+        return []
+
+    # Always start from relevance-ordered results.
+    ranked_results = sorted(results, key=lambda r: r.get("score", 0), reverse=True)
+    if len(ranked_results) <= top_k:
+        return ranked_results
 
     selected = []
-    remaining = list(range(len(results)))
+    remaining = list(range(len(ranked_results)))
 
-    # Select the most relevant first
-    remaining.sort(key=lambda i: results[i].get("score", 0), reverse=True)
+    # Select the most relevant first.
     selected.append(remaining.pop(0))
 
     while len(selected) < top_k and remaining:
@@ -238,13 +242,13 @@ def mmr_rerank(
 
         for idx in remaining:
             # Relevance to query
-            relevance = results[idx].get("score", 0)
+            relevance = ranked_results[idx].get("score", 0)
 
             # Max similarity to already selected
             max_sim = 0
             for sel_idx in selected:
                 # Use score as proxy for similarity
-                sim = abs(results[idx].get("score", 0) - results[sel_idx].get("score", 0))
+                sim = abs(ranked_results[idx].get("score", 0) - ranked_results[sel_idx].get("score", 0))
                 max_sim = max(max_sim, 1 - sim)
 
             mmr_score = lambda_param * relevance - (1 - lambda_param) * max_sim
@@ -259,7 +263,7 @@ def mmr_rerank(
         else:
             break
 
-    return [results[i] for i in selected]
+    return [ranked_results[i] for i in selected]
 
 
 async def get_chat_history(workspace_id: str, limit: int = 50) -> List[dict]:

@@ -14,13 +14,24 @@ export function AppLayout() {
   const [workspaceName, setWorkspaceName] = useState<string>("");
 
   useEffect(() => {
-    if (workspaceId) {
-      api.get(`/workspaces/${workspaceId}`)
-        .then((res) => setWorkspaceName(res.data.name || ""))
-        .catch(() => setWorkspaceName(""));
-    } else {
-      setWorkspaceName("");
-    }
+    if (!workspaceId) return;
+
+    let cancelled = false;
+    api.get(`/workspaces/${workspaceId}`)
+      .then((res) => {
+        if (!cancelled) {
+          setWorkspaceName(res.data.name || "");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setWorkspaceName("");
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [workspaceId]);
 
   // Build breadcrumbs from path
