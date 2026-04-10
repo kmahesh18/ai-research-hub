@@ -1,5 +1,6 @@
 """ResearchHub AI — FastAPI Application Entry Point."""
 
+import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -22,6 +23,17 @@ from app.references.router import router as references_router
 from app.latex.router import router as latex_router
 from app.admin.router import router as admin_router
 from app.papers.status_ws import router as papers_ws_router
+
+
+async def _preload_embeddings_background():
+    """Warm up embedding model in background without blocking startup."""
+    try:
+        from app.embeddings.service import get_model
+
+        await asyncio.to_thread(get_model)
+        print("✅ Embedding model loaded (background)")
+    except Exception as e:
+        print(f"⚠️  Embedding model preload failed: {e}")
 
 
 @asynccontextmanager
@@ -56,13 +68,12 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"⚠️  Pinecone init skipped (FAISS is primary): {e}")
 
-    # Pre-load embedding model in background
-    try:
-        from app.embeddings.service import get_model
-        get_model()
-        print("✅ Embedding model loaded")
-    except Exception as e:
-        print(f"⚠️  Embedding model will load on first use: {e}")
+    # Optional model warm-up. Keep startup non-blocking for Render port scan.
+    if settings.PRELOAD_EMBEDDINGS:
+        asyncio.create_task(_preload_embeddings_background())
+        print("⏳ Embedding model preload started in background")
+    else:
+        print("ℹ️  Embedding preload disabled; model loads on first embedding request")
 
     # Ensure Supabase Storage connectivity
     try:

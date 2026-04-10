@@ -5,6 +5,8 @@ class Settings(BaseSettings):
     # MongoDB
     MONGODB_URI: str = "mongodb://localhost:27017"
     MONGODB_DB_NAME: str = "researchhub"
+    MONGODB_SERVER_SELECTION_TIMEOUT_MS: int = 5000
+    MONGODB_CONNECT_TIMEOUT_MS: int = 5000
 
     # Pinecone
     PINECONE_API_KEY: str = ""
@@ -34,6 +36,7 @@ class Settings(BaseSettings):
     # App
     APP_NAME: str = "ResearchHub AI"
     DEBUG: bool = True
+    PRELOAD_EMBEDDINGS: bool = False
     FRONTEND_ORIGINS: str = "http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173"
 
     model_config = SettingsConfigDict(

@@ -48,6 +48,11 @@ After rotating, update provider env vars in Render and Vercel.
 - Build command: pip install -r requirements.txt
 - Start command: uvicorn app.main:app --host 0.0.0.0 --port $PORT
 
+Render note:
+
+- Do not manually set PORT in env vars for a Render web service.
+- Render injects PORT automatically, and your start command should use $PORT exactly as above.
+
 ### Required Render Environment Variables
 
 Set these in Render service environment settings:
@@ -73,12 +78,21 @@ Optional but recommended:
 - CLOUDINARY_API_KEY
 - CLOUDINARY_API_SECRET
 - OLLAMA_BASE_URL (typically unused on Render)
+- PRELOAD_EMBEDDINGS=false (recommended on Render to avoid slow startup)
+- MONGODB_SERVER_SELECTION_TIMEOUT_MS=5000
+- MONGODB_CONNECT_TIMEOUT_MS=5000
 
 ### Health Checks
 
 - Root health: GET /
 - Docs: GET /docs
 - Admin health (auth required): GET /api/admin/health
+
+WebSocket note:
+
+- Render web services support WebSockets.
+- If your API is at <https://api.onrender.com>, use <wss://api.onrender.com> for WebSocket URLs.
+- Same host is fine for HTTPS and WSS; only the protocol changes (https -> wss).
 
 ## 4. Frontend on Vercel
 
